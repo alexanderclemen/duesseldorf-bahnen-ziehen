@@ -55,17 +55,22 @@ liefert. Gekauft oder in den Warenkorb gelegt wird nichts.
 - **Abruf:** `ticket_load.py` (nur Standardbibliothek) liest stündlich um :55 (05:55 bis 20:55 Uhr)
   alle neun Bäder, also neun Anfragen pro Stunde. Gespeichert wird nur, was sich geändert hat, in
   `/var/lib/baeder/tickets.db` (SQLite). Daraus schreibt es `tickets.json` für die Seite.
-- **Seite:** `www/tickets.js` fügt unter dem Belegungsplan die Karte *Wie voll ist es?* ein: die
-  nächsten Tage als Balken je Stunde (Höhe = Anteil verkauft, Farbe = Preisstufe), eine normale
-  Woche als Raster (Anteil verkauft bis zum Ende des Fensters, Mittel über die Wochen; ein Ring
-  markiert Zeiten, die jede Woche gut besucht sind) und Gruppenbuchungen (8 oder mehr Tickets, oder
-  15 % der Plätze, für ein Fenster innerhalb einer Stunde vor seinem Beginn). Ohne `tickets.json`, etwa auf der
-  GitHub-Seite, bleibt die Karte weg.
-- **Im Belegungsplan:** je Einlassfenster ein waagerechter Balken von rechts, wie Googles
-  „Stoßzeiten“, um 90° gedreht: grau = üblich so voll, pink = jetzt gebucht. Ein Klick öffnet den Shop.
+- **Leute im Wasser:** Ein Ticket legt nur den Einlass fest (irgendwann im Fenster, z. B. 18:00
+  bis 18:59); in den meisten Bädern ist der Aufenthalt nicht begrenzt. `www/tickets.js` verteilt
+  die Tickets eines Fensters gleichmäßig über das Fenster und rechnet mit 60 min Aufenthalt (90 min
+  in Benrath und Düsselstrand mit 1,5-Stunden-Tickets). Daraus schätzt es, wie viele Leute zu jeder
+  Zeit im Wasser sind: einmal mit den schon gebuchten Tickets, einmal üblich. Ohne `tickets.json`,
+  etwa auf der GitHub-Seite, zeigt die Seite nichts davon.
+- **Eine normale Woche:** Karte unter dem Belegungsplan (Wochentag × Einlassstunde, Anteil verkauft
+  bis zum Ende des Fensters, Mittel über die Wochen; ein Ring markiert Zeiten, die jede Woche gut
+  besucht sind). Sie erscheint, sobald zwei Wochen Messungen da sind.
+- **Im Belegungsplan:** je Stunde ein waagerechter Balken von rechts, wie Googles „Stoßzeiten“,
+  um 90° gedreht: grau = üblich im Wasser, pink = mit den schon gebuchten Tickets. Ein Klick öffnet
+  den Shop.
 - **Im Rest der Seite:** Bei gleich vielen freien Bahnen gewinnt in *Wohin jetzt?* und *Gute
-  Zeiten* das Bad mit weniger Andrang. Die Empfehlung zeigt *jetzt gebucht* und *üblich so voll* (aus der
-  üblichen Woche, bis dahin aus der Preisstufe), Leute pro freie Bahn und einen Link zum Ticketshop.
+  Zeiten* das Bad mit weniger Andrang. Die Empfehlung zeigt für die eigene Schwimmzeit die Leute im Wasser
+  (schon gebucht und üblich; üblich bis dahin aus der Preisstufe), Leute pro freie Bahn und einen
+  Link zum Ticketshop.
 - **Auswertung im Terminal:** `python3 /opt/baeder/ticket_report.py [bad]`
 - **Grenzen:** Viele Tickets kommen erst nach Beginn eines Fensters dazu, vermutlich an der Kasse.
   Deshalb zählt für die normale Woche die letzte Messung im Fenster. Gemessen wird stündlich, also

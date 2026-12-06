@@ -84,68 +84,95 @@ function ticketKey(id){
   const slug = String(id).split(":")[0], hit = SLUG.find(([s]) => slug.includes(s));
   return hit ? hit[1] : null;
 }
-/* expected crowd for a swim starting at minute m on date in a pool of the page (or null) */
-function crowdAt(p, date, m){
+/* ----- people in the water -----
+   A ticket only fixes when someone enters: anywhere in the entry window (e.g. 18:00-18:59), and in most
+   baths the stay is not limited. So we spread each window's tickets evenly over the window and assume a
+   stay of STAY minutes (90 where the ticket is a 1.5-hour ticket). People in the water at minute t =
+   sum over windows of tickets x share of that window's entrants who are in the water at t. */
+const STAY = 60, STAY_15 = {"benrath": 90, "duesselstrand": 90};
+const toM = t => Number(t.slice(11, 13)) * 60 + Number(t.slice(14, 16));
+const wdOf = date => (new Date(date + "T12:00:00Z").getUTCDay() + 6) % 7;
+function windows(P, k, date){
+  const wd = wdOf(date);
+  return P.upcoming.filter(x => x[0].slice(0, 10) === date).map(x => {
+    const [st, en, price, tier, total, sold] = x;
+    const u = P.usual[`${wd}-${Number(st.slice(11, 13))}`];
+    const known = !!(u && u[1] >= 2);
+    const basePct = known ? u[0] : TIER_EST[tier];
+    return {a: toM(st), b: toM(en), st, en, price, tier, total, sold, usual: basePct / 100 * total, known};
+  });
+}
+function inWater(W, t, stay){
+  let now = 0, usual = 0;
+  for (const w of W){
+    const lo = Math.max(w.a, t - stay), hi = Math.min(w.b, t);   // entry times that are in the water at t
+    if (hi <= lo) continue;
+    const f = (hi - lo) / (w.b - w.a);
+    now += w.sold * f; usual += Math.max(w.usual, w.sold) * f;
+  }
+  return {now, usual};
+}
+/* crowd during a swim from minute m for dur minutes (average over the swim), or null */
+function crowdSwim(p, date, m, dur){
   if (!D) return null;
   const k = ticketKey(p.id), P = D.pools[k];
   if (!P) return null;
-  const t = `${date} ${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
-  const s = P.upcoming.find(x => x[0] <= t && t < x[1]);
-  if (!s) return null;
-  const [st, , price, tier, total, sold] = s;
-  const cur = total ? 100 * sold / total : 0;
-  const u = P.usual[`${(new Date(date + "T12:00:00Z").getUTCDay() + 6) % 7}-${Number(st.slice(11, 13))}`];
-  const base = u && u[1] >= 2 ? u[0] : TIER_EST[tier];
-  const pct = Math.max(cur, base);
-  return {pct, base, cur, lv: crowdLv(pct), sold, total, price, tier, from: u && u[1] >= 2 ? "übliche Woche" : "Preisstufe",
-    slot: `${hm(st)}–${hm(s[1])}`, key: k};
+  const W = windows(P, k, date);
+  const entry = W.find(w => w.a <= m && m < w.b);
+  if (!entry) return null;
+  const stay = STAY_15[k] || STAY;
+  let now = 0, usual = 0, n = 0;
+  for (let t = m + 7; t < m + dur; t += 15){ const x = inWater(W, t, stay); now += x.now; usual += x.usual; n++; }
+  now /= n || 1; usual /= n || 1;
+  const cap = entry.total;                         // places of one window: the scale for "how full"
+  const cur = 100 * now / cap, base = 100 * usual / cap;
+  return {now, usual, cap, cur, base, pct: base, lv: crowdLv(base), known: entry.known,
+    from: entry.known ? "übliche Woche" : "Preisstufe", slot: `${hm(entry.st)}–${hm(entry.en)}`,
+    sold: entry.sold, total: entry.total, price: entry.price, key: k};
 }
+// kept for the card: crowd of the entry window that contains m
+function crowdAt(p, date, m){ return crowdSwim(p, date, m, 60); }
 const shopLink = k => `https://shop.baeder-duesseldorf.de/article/${SHOP[k]}`;
 function miniTxt(c){
-  return `jetzt ${c.sold}/${c.total} gebucht, üblich <span class="cmini" style="color:${CROWD[c.lv][2]}">${Math.round(c.base)} % (${CROWD[c.lv][1]})</span>`;
+  return `im Wasser jetzt ≈ ${Math.round(c.now)}, üblich <span class="cmini" style="color:${CROWD[c.lv][2]}">≈ ${Math.round(c.usual)} (${CROWD[c.lv][1]})</span>`;
 }
 function crowdBadge(c){ const [, t, fg, bg] = CROWD[c.lv]; return `<span class="cb" style="color:${fg};background:${bg}">${t}</span>`; }
 
-/* ----- Belegungsplan: a narrow strip at the right of each column, one block per entry window.
-   Border colour = expected crowd, fill from the bottom = booked now, number = booked / places. ----- */
+/* ----- Belegungsplan: per hour a bar from the right, like Google's popular times turned 90°:
+   grey = usually in the water, pink = in the water with the tickets booked so far ----- */
 function stripPlan(){
   const tt = document.getElementById("tt");
   if (!tt || !D || typeof state === "undefined" || !state.data) return;
   const date = state.data.dates[state.day].date, now = berlin();
   for (const col of tt.querySelectorAll(".col")){
-    col.querySelectorAll(".tkstrip").forEach(x => x.remove());
+    col.querySelectorAll(".tkbar").forEach(x => x.remove());
     const cells = col.querySelectorAll(".cell[data-p]");
     if (!cells.length) continue;
-    const id = cells[0].dataset.p, P = D.pools[ticketKey(id)];
-    if (!P) continue;
+    const id = cells[0].dataset.p;
     const lo = Number(cells[0].dataset.m), hi = Number(cells[cells.length - 1].dataset.m) + 15;
     const px = cells[0].offsetHeight || 11;
-    for (const s of P.upcoming){
-      if (s[0].slice(0, 10) !== date) continue;
-      const toM = t => Number(t.slice(11, 13)) * 60 + Number(t.slice(14, 16));
-      const a = Math.max(lo, toM(s[0])), b = Math.min(hi, toM(s[1]));
-      if (b <= a) continue;
-      const c = crowdAt({id}, date, toM(s[0]));
+    for (let h = Math.ceil(lo / 60) * 60; h < hi; h += 60){
+      // only hours in which this pool is open
+      if (![...cells].some(x => !x.classList.contains("closed") && Number(x.dataset.m) >= h && Number(x.dataset.m) < h + 60)) continue;
+      const c = crowdSwim({id}, date, h, 60);
       if (!c) continue;
-      const [, txt, fg, bg] = CROWD[c.lv];
-      // skip windows where this pool is closed the whole time (e.g. Rheinbad 50 in 25-m hours)
-      const open = [...cells].some(x => !x.classList.contains("closed") && Number(x.dataset.m) >= a && Number(x.dataset.m) < b);
-      if (!open) continue;
       const el = document.createElement("div");
-      el.className = "tkbar" + (s[1] <= now ? " past" : "");
-      el.style.cssText = `top:${(a - lo) / 15 * px}px;height:${(b - a) / 15 * px}px`;
-      el.innerHTML = `<span class="u" style="width:${Math.max(3, c.base)}%"></span>` +
-        (c.sold ? `<span class="l" style="width:${Math.max(3, c.cur)}%"></span>` : "");
-      el.title = `Einlass ${c.slot}: jetzt ${c.sold} von ${c.total} Tickets gebucht (${Math.round(c.cur)} %). ` +
-        `Üblich zu dieser Zeit: ${Math.round(c.base)} %${c.from === "Preisstufe" ? " (geschätzt aus der Preisstufe, bis zwei Wochen Messungen da sind)" : ""}. ${euro(c.price)}. Klick öffnet den Ticketshop.`;
+      const hh = String(h / 60).padStart(2, "0"), endTxt = String(h / 60 + 1).padStart(2, "0");
+      el.className = "tkbar" + (`${date} ${endTxt}:00` <= now ? " past" : "");
+      el.style.cssText = `top:${(h - lo) / 15 * px}px;height:${Math.min(60, hi - h) / 15 * px}px`;
+      el.innerHTML = `<span class="u" style="width:${Math.min(100, Math.max(3, c.base))}%"></span>` +
+        (c.now >= 0.5 ? `<span class="l" style="width:${Math.min(100, Math.max(3, c.cur))}%"></span>` : "");
+      el.title = `${hh}–${endTxt} Uhr im Wasser: mit den bisher gebuchten Tickets ≈ ${Math.round(c.now)} Leute, ` +
+        `üblich ≈ ${Math.round(c.usual)}${c.known ? "" : " (geschätzt aus der Preisstufe, bis zwei Wochen Messungen da sind)"}. ` +
+        `Tickets für Einlass ${c.slot}: ${c.sold} von ${c.total}, ${euro(c.price)}. Klick öffnet den Ticketshop.`;
       el.addEventListener("click", e => { e.stopPropagation(); window.open(shopLink(c.key), "_blank", "noopener"); });
       col.appendChild(el);
     }
   }
   const leg = document.querySelector(".plan .legend");
   if (leg && !leg.querySelector(".tkleg3")){
-    leg.insertAdjacentHTML("beforeend", `<span class="tkleg3"><i></i>Üblich so voll (Tickets)</span>
-      <span class="tkleg4"><i></i>Jetzt gebucht</span>`);
+    leg.insertAdjacentHTML("beforeend", `<span class="tkleg3"><i></i>Üblich im Wasser</span>
+      <span class="tkleg4"><i></i>Schon gebucht</span>`);
   }
 }
 const tt0 = document.getElementById("tt");
@@ -159,7 +186,7 @@ function weave(){
   // lanes first (as before), then fewer people, then the user's order of baths
   window.ranked = function(date, m){
     const opts = origRanked(date, m);
-    for (const o of opts) o.crowd = crowdAt(o.pool, date, m);
+    for (const o of opts) o.crowd = crowdSwim(o.pool, date, m, state.dur);
     const cl = o => o.crowd ? o.crowd.lv : 1;
     return opts.sort((a, b) => LEVELS[b.lv] - LEVELS[a.lv] || cl(a) - cl(b) || a.pool.pref - b.pool.pref);
   };
@@ -172,20 +199,20 @@ function weave(){
     const w = opts[0], c = w.crowd;
     if (c){
       const free = Math.max(1, Math.round(w.first.free));
-      const per = Math.round(c.pct / 100 * c.total / free);
+      const per = Math.round(c.usual / free);
       const div = document.createElement("div"); div.className = "crowd";
-      const nowPct = Math.round(c.cur), exp = Math.round(c.base);
-      const expN = Math.round(c.base / 100 * c.total), fg = CROWD[c.lv][2];
+      const fg = CROWD[c.lv][2], scale = Math.max(c.cap, c.usual, c.now);
       div.innerHTML = `${crowdBadge(c)}
         <div class="two">
-          <div><div class="r"><span>Jetzt gebucht</span><span><b>${c.sold}</b> von ${c.total} · ${nowPct} %</span></div>
-            <div class="m"><i class="cur" style="width:${Math.max(2, nowPct)}%"></i></div></div>
-          <div><div class="r"><span>Üblich so voll</span><span><b>≈ ${expN}</b> von ${c.total} · ${exp} %</span></div>
-            <div class="m"><i style="width:${Math.max(2, exp)}%;background:${fg}"></i></div></div>
+          <div><div class="r"><span>Schon gebucht</span><span>≈ <b>${Math.round(c.now)}</b> Leute im Wasser</span></div>
+            <div class="m"><i class="cur" style="width:${Math.max(2, 100 * c.now / scale)}%"></i></div></div>
+          <div><div class="r"><span>Üblich</span><span>≈ <b>${Math.round(c.usual)}</b> Leute im Wasser</span></div>
+            <div class="m"><i style="width:${Math.max(2, 100 * c.usual / scale)}%;background:${fg}"></i></div></div>
         </div>
-        <div class="foot"><span>Einlass ${c.slot} · ${euro(c.price)}${per ? ` · ≈ ${per} Leute pro freie Bahn` : ""}</span>
+        <div class="foot"><span>Während deiner ${state.dur} min${per ? ` · ≈ ${per} pro freie Bahn` : ""} · Einlass ${c.slot}: ${c.sold}/${c.total} Tickets, ${euro(c.price)}</span>
           <a class="tkbook" href="${shopLink(c.key)}" target="_blank" rel="noopener">Ticket buchen →</a></div>`;
-      div.title = `Üblich: aus der ${c.from}${c.from === "Preisstufe" ? " (bis zwei Wochen Messungen da sind)" : ""}. Viele kaufen erst an der Kasse, darum liegt „üblich“ meist über dem jetzigen Stand.`;
+      div.title = `Leute im Wasser während deiner Schwimmzeit, geschätzt aus den Tickets der Einlassfenster (Einlass über die Stunde verteilt, ` +
+        `etwa ${STAY_15[c.key] || STAY} min Aufenthalt). „Üblich“ aus der ${c.from}${c.known ? "" : " (bis zwei Wochen Messungen da sind)"}. Viele kaufen erst an der Kasse.`;
       box.appendChild(div);
     }
     const rows = document.querySelectorAll("#pick .others .other");
@@ -229,30 +256,6 @@ function tipText(s){
   return `${hm(st)}–${hm(en)} Uhr · ${sold} von ${total} Online-Tickets verkauft · ${euro(price)} (${TIER[tier]})`;
 }
 
-function nextDays(P){
-  const now = berlin(), byDay = {};
-  for (const s of P.upcoming) (byDay[s[0].slice(0, 10)] ||= []).push(s);
-  const dates = Object.keys(byDay).sort().slice(0, 4);
-  if (!dates.length) return `<div class="wait">Gerade keine buchbaren Einlassfenster.</div>`;
-  let h = "";
-  for (const d of dates){
-    const dt = new Date(d + "T12:00:00Z"), wd = DAYS[(dt.getUTCDay() + 6) % 7];
-    const label = d === now.slice(0, 10) ? "Heute" : wd;
-    h += `<div class="tkday"><div class="d"><b>${label}</b>${d.slice(8)}.${d.slice(5, 7)}.</div><div><div class="bars">`;
-    for (const hr of hours()){
-      const s = byDay[d].find(x => Number(x[0].slice(11, 13)) === hr);
-      if (!s){ h += `<div class="bar none" title="kein Einlassfenster"></div>`; continue; }
-      const pct = s[4] ? s[5] / s[4] : 0;
-      const past = s[1] <= now, cur = s[0] <= now && now < s[1];
-      h += `<div class="bar ${past ? "past" : ""} ${cur ? "nowbar" : ""}" title="${esc(tipText(s))}">
-        <i style="height:${Math.max(4, Math.round(pct * 100))}%;background:${TIER_COLOR[s[3]]}"></i><span>${s[5] || ""}</span></div>`;
-    }
-    h += `</div><div class="hrs">${hours().map(x => `<span>${x}</span>`).join("")}</div></div></div>`;
-  }
-  return h + `<div class="tkleg">${[1,2,3,4].map(t => `<span><i style="background:${TIER_COLOR[t]}"></i>${TIER[t]}</span>`).join("")}
-    <span>Zahl = verkaufte Online-Tickets · Höhe = Anteil der Plätze</span></div>`;
-}
-
 function usualWeek(P){
   const cells = Object.values(P.usual), weeks = cells.length ? Math.max(...cells.map(c => c[1])) : 0;
   const since = D.since ? `${D.since.slice(8, 10)}.${D.since.slice(5, 7)}.` : "";
@@ -275,29 +278,22 @@ function usualWeek(P){
     <span><i style="background:#fff;border:1.5px solid var(--pool);border-radius:50%"></i>Stammzeit: jede Woche gut besucht</span></div>`;
 }
 
-function groupList(P){
-  if (!P.groups.length) return `<div class="wait">Noch keine Gruppen gesehen.</div>`;
-  return `<div class="groups">` + P.groups.slice().reverse().slice(0, 8).map(([st, seen, gain, total]) => {
-    const dt = new Date(st.slice(0, 10) + "T12:00:00Z"), wd = DAYS[(dt.getUTCDay() + 6) % 7];
-    return `<div class="grp"><span><b>+${gain} Tickets</b> für ${wd} ${st.slice(8, 10)}.${st.slice(5, 7)}. ${hm(st)} Uhr</span>
-      <small>${Math.round(100 * gain / total)} % der Plätze · gesehen ${seen.slice(8, 10)}.${seen.slice(5, 7)}. ${hm(seen)}</small></div>`;
-  }).join("") + `</div>`;
-}
-
 function render(){
   const box = document.getElementById("tk");
   if (!box || !D) return;
+  // only the normal week is left here (the next days are in the Belegungsplan); hidden until two weeks of readings
+  const weeks = Math.max(0, ...Object.values(D.pools).flatMap(P => Object.values(P.usual).map(c => c[1])));
+  box.hidden = weeks < 2;
+  if (box.hidden) return;
   const keys = Object.keys(D.pools), mine = chosen();
   const order = [...mine, ...keys.filter(k => !mine.includes(k))];
   if (!pool || !D.pools[pool]) pool = order[0];
   const P = D.pools[pool];
-  box.innerHTML = `<h2>Wie voll ist es?<small>Stand ${hm(D.updated)} Uhr</small></h2>
+  box.innerHTML = `<h2>Eine normale Woche<small>Tickets je Einlass, Mittel über ${weeks} Wochen</small></h2>
     <div class="tkchips">${order.map(k => `<button class="chip" data-tk="${k}" aria-pressed="${k === pool}">${esc(D.pools[k].name)}</button>`).join("")}</div>
-    <div class="tkhead">Die nächsten Tage</div>${nextDays(P)}
-    <div class="tkhead">Eine normale Woche</div>${usualWeek(P)}
-    <div class="tkhead">Gruppen</div>${groupList(P)}
-    <p class="note">Aus dem Ticketshop der Bädergesellschaft, stündlich um :55 gelesen (ohne Kauf). Gezählt werden die Online-Tickets
-      je Einlassfenster; der Preis steigt mit der erwarteten Auslastung. Viele Tickets kommen erst nach Beginn des Fensters dazu, vermutlich an der Kasse.</p>`;
+    ${usualWeek(P)}
+    <p class="note">Aus dem Ticketshop der Bädergesellschaft, stündlich um :55 gelesen (ohne Kauf). Je Wochentag und Einlassstunde:
+      Anteil der Plätze, der bis zum Ende des Einlassfensters verkauft war.</p>`;
 }
 
 async function load(){
