@@ -1,7 +1,7 @@
 /* "Wie voll ist es?" card for the pool planner.
    Reads tickets.json (written hourly by /opt/baeder/ticket_load.py) and shows, per bath:
    - the next days: tickets sold per entry window and the price tier,
-   - the usual week: how full each weekday and hour was at the start, over the past weeks,
+   - the usual week: how full each weekday and hour was by the end of the slot, over the past weeks,
    - group bookings: many tickets for one window bought within one hour.
    Loaded by <script src="tickets.js"></script> before </body>; hides itself if tickets.json is missing. */
 (function(){
@@ -116,7 +116,7 @@ function usualWeek(P){
     }
   }
   return h + `</div><div class="tkleg"><span><i style="background:rgba(0,126,178,.15)"></i>leer</span>
-    <span><i style="background:rgba(0,126,178,1)"></i>voll</span><span>Zahl = % verkauft beim Start, Mittel über ${weeks} Wochen</span>
+    <span><i style="background:rgba(0,126,178,1)"></i>voll</span><span>Zahl = % verkauft bis zum Ende des Fensters, Mittel über ${weeks} Wochen</span>
     <span><i style="background:#fff;border:1.5px solid var(--pool);border-radius:50%"></i>Stammzeit: jede Woche gut besucht</span></div>`;
 }
 
@@ -142,7 +142,7 @@ function render(){
     <div class="tkhead">Eine normale Woche</div>${usualWeek(P)}
     <div class="tkhead">Gruppen</div>${groupList(P)}
     <p class="note">Aus dem Ticketshop der Bädergesellschaft, stündlich um :55 gelesen (ohne Kauf). Gezählt werden die Online-Tickets
-      je Einlassfenster; der Preis steigt mit der erwarteten Auslastung. Ob Kassenkäufe mitzählen, ist noch offen.</p>`;
+      je Einlassfenster; der Preis steigt mit der erwarteten Auslastung. Viele Tickets kommen erst nach Beginn des Fensters dazu, vermutlich an der Kasse.</p>`;
 }
 
 async function load(){

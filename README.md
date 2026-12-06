@@ -57,14 +57,15 @@ liefert. Gekauft oder in den Warenkorb gelegt wird nichts.
   `/var/lib/baeder/tickets.db` (SQLite). Daraus schreibt es `tickets.json` für die Seite.
 - **Seite:** `www/tickets.js` fügt unter dem Belegungsplan die Karte *Wie voll ist es?* ein: die
   nächsten Tage als Balken je Stunde (Höhe = Anteil verkauft, Farbe = Preisstufe), eine normale
-  Woche als Raster (Anteil verkauft beim Start des Fensters, Mittel über die Wochen; ein Ring
+  Woche als Raster (Anteil verkauft bis zum Ende des Fensters, Mittel über die Wochen; ein Ring
   markiert Zeiten, die jede Woche gut besucht sind) und Gruppenbuchungen (8 oder mehr Tickets, oder
-  15 % der Plätze, für ein Fenster innerhalb einer Stunde). Ohne `tickets.json`, etwa auf der
+  15 % der Plätze, für ein Fenster innerhalb einer Stunde vor seinem Beginn). Ohne `tickets.json`, etwa auf der
   GitHub-Seite, bleibt die Karte weg.
 - **Auswertung im Terminal:** `python3 /opt/baeder/ticket_report.py [bad]`
-- **Grenzen:** Gezählt werden die Plätze des Online-Kontingents. Ob Käufe an der Kasse mitzählen,
-  ist noch nicht geklärt; der Bericht zeigt, ob Fenster nach ihrem Start weiter verkaufen. Fenster
-  sind 72 Stunden vorher buchbar, die meisten Tickets werden aber erst am Tag selbst gekauft.
+- **Grenzen:** Viele Tickets kommen erst nach Beginn eines Fensters dazu, vermutlich an der Kasse.
+  Deshalb zählt für die normale Woche die letzte Messung im Fenster. Gemessen wird stündlich, also
+  ist auch die Kaufzeit nur auf eine Stunde genau bekannt; nachts (20:55 bis 05:55) wird nicht
+  gemessen. Fenster sind 72 Stunden vorher buchbar.
 
 ## Als GitHub-Seite (ohne eigenen Server)
 

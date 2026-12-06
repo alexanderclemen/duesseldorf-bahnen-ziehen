@@ -120,12 +120,15 @@ def export(con, now):
             f, p, t, fr = rs[-1]
             if st[:10] >= today:
                 upcoming.append([st, en, p, tier(p, low), t, t - fr])
-            before = [r for r in rs if r[0] < st]
-            if st < nowtxt and before:
-                f, p, t, fr = before[-1]
+            # finished slots: the last reading inside the slot, because many tickets
+            # are sold after the slot has started (at the till, as people arrive)
+            if en <= nowtxt and any(r[0] < st for r in rs):
+                f, p, t, fr = rs[-1]
                 d = datetime.strptime(st, "%Y-%m-%d %H:%M")
                 usual[f"{d.weekday()}-{d.hour}"].append(((t - fr) / t if t else 0, tier(p, low)))
             for a, b in zip(rs, rs[1:]):
+                if b[0] >= st:   # after the start it is people arriving, not a group booking
+                    break
                 gain = a[3] - b[3]
                 if gain >= max(8, 0.15 * b[2]):
                     groups.append([st, b[0], gain, b[2]])

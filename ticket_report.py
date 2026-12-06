@@ -5,7 +5,7 @@
   python3 ticket_report.py rheinbad      one pool
 
 1. Usual load: places sold per weekday and hour (median over the weeks),
-   from each slot's last reading before it started.
+   from each finished slot's last reading (many tickets are sold after the start).
 2. Group bookings: one hour in which a slot gained many tickets at once.
 3. Till check: whether slots keep selling after they have started.
 """
@@ -21,30 +21,30 @@ first, last = con.execute("SELECT min(fetched_at), max(fetched_at) FROM runs").f
 print(f"Readings from {first} to {last}\n")
 
 for pool in pools:
-    rows = con.execute("SELECT slot_start, fetched_at, price, total, free FROM readings "
+    rows = con.execute("SELECT slot_start, fetched_at, price, total, free, slot_end FROM readings "
                        "WHERE pool=? ORDER BY slot_start, fetched_at", (pool,)).fetchall()
-    slots = defaultdict(list)
-    for s, f, p, t, fr in rows:
+    slots, ends = defaultdict(list), {}
+    for s, f, p, t, fr, e in rows:
         slots[s].append((f, p, t, fr))
+        ends[s] = e
+    rows = [r[:5] for r in rows]
     low = min((p for _, _, p, _, _ in rows), default=0)
 
-    # 1. usual load at the start of the slot
+    # 1. usual load: last reading of each finished slot
     grid = defaultdict(list)
+    now = datetime.now().strftime("%Y-%m-%d %H:%M")
     for s, rs in slots.items():
-        before = [r for r in rs if r[0] < s]
-        if not before:
+        if ends[s] > now or not any(r[0] < s for r in rs):
             continue
-        f, p, t, fr = before[-1]
+        f, p, t, fr = rs[-1]
         d = datetime.strptime(s, "%Y-%m-%d %H:%M")
-        if d > datetime.now():
-            continue
         grid[(d.weekday(), d.hour)].append((t - fr, t, p))
     print(f"=== {pool}")
     if not grid:
         print("  no finished slots yet\n")
         continue
     hours = sorted({h for _, h in grid})
-    print("  Sold at the start of the slot (median, % of places); * = price above the lowest")
+    print("  Sold by the end of the slot (median, % of places); * = price above the lowest")
     print("       " + "".join(f"{h:>6}" for h in hours))
     for wd in range(7):
         line = ""
@@ -65,10 +65,12 @@ for pool in pools:
     jumps = []
     for s, rs in slots.items():
         for a, b in zip(rs, rs[1:]):
+            if b[0] >= s:                 # after the start: people arriving, not a group booking
+                break
             gain = (a[3] - b[3])          # free places that went in one step
             if gain >= max(8, 0.15 * b[2]):
                 jumps.append((s, b[0], gain, b[2]))
-    print("  Group bookings (8+ tickets, or 15 % of the places, between two readings):")
+    print("  Group bookings (8+ tickets, or 15 % of the places, in one hour before the slot starts):")
     for s, f, g, t in sorted(jumps)[-15:] or []:
         print(f"    {DAYS[datetime.strptime(s, '%Y-%m-%d %H:%M').weekday()]} {s}: +{g} of {t}, seen {f}")
     if not jumps:
