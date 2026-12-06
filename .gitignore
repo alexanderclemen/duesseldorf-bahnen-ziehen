@@ -3,3 +3,5 @@ www/config.json
 history/
 __pycache__/
 *.pyc
+www/tickets.json
+*.db

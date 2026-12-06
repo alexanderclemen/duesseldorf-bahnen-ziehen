@@ -1,0 +1,9 @@
+[Unit]
+Description=Ticket readings at :55, 05:55 to 20:55 (pool slots run 06:00 to 21:00)
+
+[Timer]
+OnCalendar=*-*-* 05..20:55:00 Europe/Berlin
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

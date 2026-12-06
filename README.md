@@ -9,6 +9,8 @@ die öffentlichen **Belegungspläne der Bädergesellschaft Düsseldorf** und zei
 - **Belegungsplan** aller gewählten Becken nebeneinander, in 15-Minuten-Schritten.
 - **Die ganze Woche:** Für heute und die nächsten zwei Tage gilt der echte Plan. Für die vier Tage
   danach gibt es eine Prognose aus den vergangenen Wochen.
+- **Wie voll ist es?** Aus dem Ticketshop: verkaufte Online-Tickets und Preisstufe je
+  Einlassfenster für die nächsten Tage, eine normale Woche (Wochentag × Stunde) und Gruppenbuchungen.
 - **Nur 50-m-Bahnen**, wenn das Rheinbad 50 laut Plan auf 50 m läuft (montags, mittwochs und
   freitags von 8 bis 14 Uhr sind es 25-m-Bahnen).
 
@@ -43,6 +45,27 @@ die öffentlichen **Belegungspläne der Bädergesellschaft Düsseldorf** und zei
 
   Ändern sich diese Zeiten auf der Website, müssen die Regeln von Hand angepasst werden.
 
+## Wie voll ist es? (Ticketshop)
+
+Die Bäder verkaufen Online-Tickets je Einlassfenster mit einem dynamischen Preis: Je voller ein
+Fenster erwartet wird, desto teurer (vier Stufen, Erwachsene 4,80 € bis 7,04 €). Der Kalender des
+Shops fragt dafür je Bad eine JSON-Adresse ab, die zu jedem Fenster Preis, Plätze und freie Plätze
+liefert. Gekauft oder in den Warenkorb gelegt wird nichts.
+
+- **Abruf:** `ticket_load.py` (nur Standardbibliothek) liest stündlich um :55 (05:55 bis 20:55 Uhr)
+  alle neun Bäder, also neun Anfragen pro Stunde. Gespeichert wird nur, was sich geändert hat, in
+  `/var/lib/baeder/tickets.db` (SQLite). Daraus schreibt es `tickets.json` für die Seite.
+- **Seite:** `www/tickets.js` fügt unter dem Belegungsplan die Karte *Wie voll ist es?* ein: die
+  nächsten Tage als Balken je Stunde (Höhe = Anteil verkauft, Farbe = Preisstufe), eine normale
+  Woche als Raster (Anteil verkauft beim Start des Fensters, Mittel über die Wochen; ein Ring
+  markiert Zeiten, die jede Woche gut besucht sind) und Gruppenbuchungen (8 oder mehr Tickets, oder
+  15 % der Plätze, für ein Fenster innerhalb einer Stunde). Ohne `tickets.json`, etwa auf der
+  GitHub-Seite, bleibt die Karte weg.
+- **Auswertung im Terminal:** `python3 /opt/baeder/ticket_report.py [bad]`
+- **Grenzen:** Gezählt werden die Plätze des Online-Kontingents. Ob Käufe an der Kasse mitzählen,
+  ist noch nicht geklärt; der Bericht zeigt, ob Fenster nach ihrem Start weiter verkaufen. Fenster
+  sind 72 Stunden vorher buchbar, die meisten Tickets werden aber erst am Tag selbst gekauft.
+
 ## Als GitHub-Seite (ohne eigenen Server)
 
 `.github/workflows/pages.yml` ruft die Pläne alle 30 Minuten ab und veröffentlicht die Seite auf
@@ -64,7 +87,8 @@ sudo bash install.sh
 ```
 
 Das legt den Benutzer `baeder` an, kopiert das Skript nach `/opt/baeder` und die Seite nach
-`/var/www/baeder`. Dazu kommt ein Timer, der alle 30 Minuten abruft. Der Dienst läuft in einer
+`/var/www/baeder`. Dazu kommen ein Timer, der alle 30 Minuten abruft, und einer für die
+Ticketdaten (stündlich um :55). Der Dienst läuft in einer
 systemd-Sandbox und darf nur in `/var/www/baeder` und `/var/lib/baeder` schreiben.
 
 Danach braucht `/var/www/baeder` noch einen Webserver, zum Beispiel
@@ -74,6 +98,7 @@ Installation:
 ```bash
 python3 fetch_baeder.py www/plan.json      # Verlauf landet dann in /var/lib/baeder, oder:
 STATE_DIRECTORY=./history python3 fetch_baeder.py www/plan.json
+TICKETS_DB=./tickets.db TICKETS_JSON=www/tickets.json python3 ticket_load.py
 cd www && python3 -m http.server 8000      # http://localhost:8000
 ```
 
@@ -96,7 +121,8 @@ und deine Website braucht keinen eigenen Abruf.
 ## Bitte fair abrufen
 
 Die Pläne ändern sich selten. Bitte ruf sie nicht öfter als alle 30 Minuten ab, wie es der Timer
-tut. Wer das Skript ändert, trägt bitte in `USER_AGENT` eine eigene Kontaktadresse ein.
+tut. Den Ticketshop liest `ticket_load.py` höchstens einmal pro Stunde und Bad, nur zu den
+Öffnungszeiten. Wer die Skripte ändert, trägt bitte in `USER_AGENT` eine eigene Kontaktadresse ein.
 
 ## Lizenz
 
@@ -107,4 +133,5 @@ License ([www/fonts/OFL-LICENSE.txt](www/fonts/OFL-LICENSE.txt)).
 
 *English:* A small self-hosted page that reads the public lane plans of the Düsseldorf public pools
 and recommends when and where to swim laps, with a 7-day view: real plan for 3 days, then a forecast
-from past weeks. Python standard library plus one static HTML file. MIT licence.
+from past weeks, and an hourly reading of the ticket shop's dynamic prices and free places per
+entry window to show how full the pools usually are. Python standard library plus one static HTML file. MIT licence.
