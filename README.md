@@ -61,6 +61,11 @@ liefert. Gekauft oder in den Warenkorb gelegt wird nichts.
   markiert Zeiten, die jede Woche gut besucht sind) und Gruppenbuchungen (8 oder mehr Tickets, oder
   15 % der Plätze, für ein Fenster innerhalb einer Stunde vor seinem Beginn). Ohne `tickets.json`, etwa auf der
   GitHub-Seite, bleibt die Karte weg.
+- **Im Belegungsplan:** je Einlassfenster ein waagerechter Balken von rechts, wie Googles
+  „Stoßzeiten“, um 90° gedreht: grau = üblich so voll, pink = jetzt gebucht. Ein Klick öffnet den Shop.
+- **Im Rest der Seite:** Bei gleich vielen freien Bahnen gewinnt in *Wohin jetzt?* und *Gute
+  Zeiten* das Bad mit weniger Andrang. Die Empfehlung zeigt *jetzt gebucht* und *üblich so voll* (aus der
+  üblichen Woche, bis dahin aus der Preisstufe), Leute pro freie Bahn und einen Link zum Ticketshop.
 - **Auswertung im Terminal:** `python3 /opt/baeder/ticket_report.py [bad]`
 - **Grenzen:** Viele Tickets kommen erst nach Beginn eines Fensters dazu, vermutlich an der Kasse.
   Deshalb zählt für die normale Woche die letzte Messung im Fenster. Gemessen wird stündlich, also
